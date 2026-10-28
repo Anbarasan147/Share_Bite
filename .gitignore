@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+sharebit-server/node_modules/
+
+# Production builds
+dist/
+dist-ssr/
+*.local
+
+# Environment variables
+.env
+.env.local
+.env.production
+sharebit-server/.env
+
+# Uploads
+sharebit-server/uploads/*
+!sharebit-server/uploads/.gitkeep
+
+# System & IDE files
+.DS_Store
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.vscode/
+.idea/
