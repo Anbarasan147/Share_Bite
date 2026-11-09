@@ -1,6 +1,11 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { sendVolunteerOtp, verifyVolunteerOtp, registerVolunteer } from '../services/api'
+import {
+  isFirebaseConfigured,
+  sendFirebasePhoneOtp,
+  confirmFirebaseOtp,
+} from '../services/firebase'
 import '../styles/volunteer.css'
 
 export default function Volunteer() {
@@ -19,13 +24,13 @@ export default function Volunteer() {
   const [verifiedPhone, setVerifiedPhone] = useState(null)
   const [enteredOtp, setEnteredOtp] = useState('')
   const [showOtpField, setShowOtpField] = useState(false)
+  const [devOtp, setDevOtp] = useState(null)
   const [status, setStatus] = useState({ message: '', type: '' })
   const [isSendingOtp, setIsSendingOtp] = useState(false)
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submittedSuccess, setSubmittedSuccess] = useState(false)
   const [countdown, setCountdown] = useState(0)
-  const [devOtpHint, setDevOtpHint] = useState(null)
 
   // Countdown timer for OTP resend
   useEffect(() => {
@@ -52,7 +57,7 @@ export default function Volunteer() {
     setVerifiedPhone(null)
     setEnteredOtp('')
     setShowOtpField(false)
-    setDevOtpHint(null)
+    setDevOtp(null)
   }
 
   const handlePhoneChange = (e) => {
@@ -69,6 +74,8 @@ export default function Volunteer() {
     }
   }
 
+  const [confirmationResult, setConfirmationResult] = useState(null)
+
   const handleSendMobileOtp = async () => {
     const cleaned = cleanPhone(formData.phone)
     if (!validPhone(cleaned)) {
@@ -81,8 +88,8 @@ export default function Volunteer() {
 
     setIsSendingOtp(true)
     clearStatus()
-    setDevOtpHint(null)
 
+    // Dispatch through server Fast2SMS service
     try {
       const response = await sendVolunteerOtp(cleaned)
       const data = response.data || {}
@@ -91,19 +98,17 @@ export default function Volunteer() {
       setShowOtpField(true)
       setCountdown(60)
 
-      if (data.sent) {
-        showStatus(`📱 Real-time SMS dispatched to ${data.phone}. Please enter the 6-digit verification code below.`, 'success')
+      if (data.devOtp) {
+        // No SMS provider configured — show OTP directly in the UI
+        setDevOtp(data.devOtp)
+        setEnteredOtp(data.devOtp)
+        showStatus(`⚡ Dev mode: SMS unavailable. Your OTP is auto-filled below — just click Verify.`, 'info')
       } else {
-        if (data.plainOtp) {
-          setDevOtpHint(data.plainOtp)
-        }
-        showStatus(
-          `Verification code generated for ${data.phone}. ${data.plainOtp ? `[Demo Code: ${data.plainOtp}]` : ''} Enter it below. (Configure Twilio in .env for direct mobile SMS delivery)`,
-          'info'
-        )
+        setDevOtp(null)
+        showStatus(`📱 A 6-digit verification code has been dispatched via SMS to ${data.phone || cleaned}. Please check your phone messages and enter it below.`, 'success')
       }
     } catch (err) {
-      showStatus(err.message || 'Failed to send verification SMS. Please check your network and try again.', 'error')
+      showStatus(err.message || 'Failed to dispatch verification SMS. Please check your network and try again.', 'error')
     } finally {
       setIsSendingOtp(false)
     }
@@ -124,11 +129,26 @@ export default function Volunteer() {
     setIsVerifyingOtp(true)
     clearStatus()
 
+    // 1. Verify with Google Firebase if active
+    if (isFirebaseConfigured() && confirmationResult) {
+      try {
+        await confirmFirebaseOtp(confirmationResult, enteredOtp.trim())
+        setVerifiedPhone(cleaned)
+        setShowOtpField(false)
+        showStatus('✅ Mobile phone verified successfully via Google Firebase! You can now submit your application.', 'success')
+      } catch (err) {
+        showStatus(err.message || 'Incorrect verification code. Please check your SMS and try again.', 'error')
+      } finally {
+        setIsVerifyingOtp(false)
+      }
+      return
+    }
+
+    // 2. Otherwise verify with backend
     try {
       await verifyVolunteerOtp(cleaned, enteredOtp.trim())
       setVerifiedPhone(cleaned)
       setShowOtpField(false)
-      setDevOtpHint(null)
       showStatus('✅ Mobile phone verified successfully! You can now submit your application.', 'success')
     } catch (err) {
       showStatus(err.message || 'Incorrect or expired verification code. Please try again.', 'error')
@@ -342,23 +362,14 @@ export default function Volunteer() {
                   </button>
                 </div>
                 <span className="vol-hint">
-                  Enter an Indian 10-digit number or international format such as +919876543210. Real SMS sent via Twilio.
+                  Enter an Indian 10-digit number or international format such as +919876543210.
                 </span>
+                <div id="recaptcha-container"></div>
               </div>
 
               <section className="vol-otp-panel" aria-label="Mobile phone verification">
                 <h3>📱 Real-Time Mobile OTP Verification</h3>
                 <p>Verify your phone number with a 6-digit one-time code sent directly to your device.</p>
-
-                {devOtpHint && (
-                  <div className="vol-demo-code" aria-live="polite" style={{ background: '#fef3c7', borderColor: '#f59e0b', color: '#92400e' }}>
-                    <span>DEVELOPMENT OTP HELPER</span>
-                    <strong>{devOtpHint}</strong>
-                    <small style={{ display: 'block', marginTop: '4px', fontSize: '11px' }}>
-                      (Twilio SMS configured. If Twilio keys are not entered in .env, use this dev code to test)
-                    </small>
-                  </div>
-                )}
 
                 {showOtpField && !isVerified && (
                   <div className="vol-field" style={{ marginTop: '1rem' }}>
@@ -374,6 +385,23 @@ export default function Volunteer() {
                       value={enteredOtp}
                       onChange={handleOtpInput}
                     />
+                    {devOtp && (
+                      <div style={{
+                        marginTop: '0.6rem',
+                        padding: '0.75rem 1rem',
+                        background: '#fffbeb',
+                        border: '1px solid #f59e0b',
+                        borderRadius: '8px',
+                        fontSize: '0.85rem',
+                        color: '#92400e',
+                      }}>
+                        ⚡ <strong>Dev Mode</strong> — SMS provider offline. Your OTP is{' '}
+                        <strong style={{ fontSize: '1.1rem', letterSpacing: '3px', color: '#b45309' }}>
+                          {devOtp}
+                        </strong>{' '}
+                        (auto-filled above).
+                      </div>
+                    )}
                     <div className="vol-otp-actions">
                       <button
                         className="vol-button secondary full"

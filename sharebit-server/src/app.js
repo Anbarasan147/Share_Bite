@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { existsSync } from 'fs';
 import mongoose from 'mongoose';
 
 import routes from './routes/index.js';
@@ -15,10 +16,14 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 
+// Trust reverse proxy (Cloudflare tunnel / Vite proxy)
+app.set('trust proxy', 1);
+
 // 1. Security Headers
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' }, // Allow images to be loaded by frontend
+    contentSecurityPolicy: false, // Let Vite-built app handle its own CSP
   })
 );
 
@@ -88,7 +93,23 @@ if (process.env.NODE_ENV === 'production') {
 }
 app.use('/api', routes);
 
-// 8. 404 & Centralized Error Handlers
+// 8. Serve React Frontend (SPA) — works both locally and in production
+const publicDir = path.resolve(__dirname, '..', 'public');
+
+if (existsSync(publicDir)) {
+  // Serve static assets (JS, CSS, images, etc.)
+  app.use(express.static(publicDir));
+
+  // For every non-API route, serve index.html so React Router works
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path === '/health') {
+      return next();
+    }
+    res.sendFile(path.join(publicDir, 'index.html'));
+  });
+}
+
+// 9. 404 & Centralized Error Handlers
 app.use(notFound);
 app.use(errorHandler);
 

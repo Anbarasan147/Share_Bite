@@ -5,6 +5,7 @@ export default function ScrollToTop() {
   const { pathname } = useLocation()
 
   useEffect(() => {
+    document.body.style.overflow = ''
     window.scrollTo(0, 0)
   }, [pathname])
 

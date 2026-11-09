@@ -32,17 +32,19 @@ export const requestVolunteerOtp = async (req, res, next) => {
       purpose: 'volunteer',
     });
 
+    const isDev = process.env.NODE_ENV !== 'production';
+
     res.status(200).json({
       success: true,
       message: result.sent
-        ? `Verification OTP sent to ${result.formattedPhone} via SMS.`
-        : `OTP generated for ${result.formattedPhone}.`,
+        ? `A 6-digit verification OTP has been sent via SMS to ${result.formattedPhone}.`
+        : `OTP generated for ${result.formattedPhone}. ${isDev ? 'Dev mode: code shown below.' : 'Check server logs.'}`,
       data: {
         phone: result.formattedPhone,
         expiresAt: result.expiresAt,
         sent: result.sent,
-        provider: result.provider,
-        plainOtp: result.plainOtp, // Populated for dev / trial fallback
+        // Expose OTP directly in development so it can be shown in the UI
+        ...(isDev && result.plainOtp && { devOtp: result.plainOtp }),
       },
     });
   } catch (err) {
