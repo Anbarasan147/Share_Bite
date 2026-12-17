@@ -60,7 +60,7 @@ export const createFood = async (req, res, next) => {
     }
 
     // Process uploaded images
-    const uploadedImages = formatUploadedImages(req);
+    const uploadedImages = await formatUploadedImages(req);
 
     // If client supplied image URLs directly as array or string
     let finalImages = [...uploadedImages];
@@ -356,7 +356,7 @@ export const updateFood = async (req, res, next) => {
     });
 
     // Check if new images were uploaded
-    const uploadedImages = formatUploadedImages(req);
+    const uploadedImages = await formatUploadedImages(req);
     if (uploadedImages.length > 0) {
       listing.images.push(...uploadedImages);
     }
